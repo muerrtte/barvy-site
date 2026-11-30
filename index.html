@@ -298,7 +298,7 @@
         <div class="frame" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
         <div class="cross" id="cross" aria-hidden="true"><div class="cx"></div><div class="cy"></div><div class="read" id="read">X 0000 · Y 0000</div></div>
         <div class="meta">
-          <span class="eq"><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span data-scramble>On air: House</span></span>
+          <span class="eq"><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span data-scramble>On air: Jazz house</span></span>
           <span class="live" id="clock">Vienna</span>
         </div>
         <div class="center">
@@ -413,7 +413,7 @@
 
 <button class="sound" id="sound" type="button" aria-pressed="false">
   <span class="sbars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
-  <span id="soundText">Turn on sound</span>
+  <span id="soundText">Play jazz house</span>
 </button>
 
 <script>
@@ -577,9 +577,10 @@
   }
 
 
-  // ---------- BARVY sound: хаус, который генерируется прямо в браузере ----------
-  // Каждые 4 такта случайно меняются аккорды, ритм хэтов, бас и стабы,
-  // иногда выпадает бочка (брейкдаун). Звук включается только по кнопке.
+  // ---------- BARVY sound: джаз-хаус, который генерируется прямо в браузере ----------
+  // Работает у любого, кто открыл сайт: никаких аудиофайлов, всё синтезируется на лету.
+  // Rhodes-аккорды (9-е и 13-е), свинг на хэтах, круглый бас, шейкер и редкие мелодические фразы.
+  // Каждые 4 такта случайно меняются прогрессия, ритм аккордов и баса. Звук — только по кнопке.
   {
     const AC = window.AudioContext || window.webkitAudioContext;
     const btn = document.getElementById('sound');
@@ -589,40 +590,68 @@
     const heroBars = heroBarsWrap ? heroBarsWrap.querySelectorAll('i') : [];
     if (!AC) { btn.hidden = true; }
 
-    const BPM = 124, STEP = 60 / BPM / 4;
-    let ac = null, master, analyser, noise, timer = null, nextTime = 0, step = 0, on = false, raf = 0;
+    const BPM = 122, STEP = 60 / BPM / 4, SWING = 0.17;
+    let ac = null, master, verbIn, analyser, noise, timer = null, nextTime = 0, step = 0, on = false, raf = 0;
     const rnd = (a) => a[Math.floor(Math.random() * a.length)];
     const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
-    const CH = { Am7: [57, 60, 64, 67], Fmaj7: [53, 57, 60, 64], Dm7: [50, 53, 57, 60], Em7: [52, 55, 59, 62], Cmaj7: [48, 52, 55, 59], G6: [55, 59, 62, 64] };
-    const PROGS = [['Am7', 'Fmaj7', 'Dm7', 'Em7'], ['Dm7', 'Am7', 'Fmaj7', 'G6'], ['Am7', 'Em7', 'Fmaj7', 'Cmaj7'], ['Fmaj7', 'G6', 'Em7', 'Am7']];
-    const HATS = [[2, 6, 10, 14], [2, 6, 10, 14, 15], [1, 2, 6, 9, 10, 14], [2, 3, 6, 10, 11, 14]];
-    const BASS = [[2, 6, 10, 14], [0, 3, 6, 10, 14], [2, 5, 10, 13], [3, 6, 11, 14]];
-    const STABS = [[3, 6, 11], [2, 10], [0, 3, 7, 10, 14], [6, 14], [3, 11, 14]];
-    let prog, hatP, bassP, stabP, cutoff, kickOn = true;
+    // аккорды: голоса Rhodes + нота баса
+    const CH = {
+      Dm9:   { n: [53, 57, 60, 64], b: 38 }, G13:   { n: [53, 57, 59, 64], b: 43 },
+      Cmaj9: { n: [52, 55, 59, 62], b: 36 }, Am9:   { n: [55, 59, 60, 64], b: 45 },
+      Fmaj9: { n: [57, 60, 64, 67], b: 41 }, Em9:   { n: [55, 59, 62, 66], b: 40 },
+      D9:    { n: [54, 57, 60, 64], b: 38 }, Gmaj9: { n: [54, 57, 59, 62], b: 43 },
+      E7s9:  { n: [56, 62, 67, 68], b: 40 }, Bbmaj9:{ n: [57, 60, 62, 65], b: 46 },
+    };
+    const PROGS = [
+      ['Dm9', 'G13', 'Cmaj9', 'Am9'], ['Fmaj9', 'Em9', 'Dm9', 'G13'], ['Am9', 'D9', 'Gmaj9', 'Cmaj9'],
+      ['Dm9', 'E7s9', 'Am9', 'Am9'], ['Fmaj9', 'Bbmaj9', 'Am9', 'Dm9'], ['Cmaj9', 'Am9', 'Dm9', 'G13'],
+    ];
+    const COMPS = [[0, 6, 10], [3, 11], [0, 7, 14], [2, 6, 11, 14], [0, 10]];
+    const BASS = [[0, 3, 6, 10, 14], [0, 6, 8, 11, 14], [0, 2, 7, 10], [0, 5, 8, 13]];
+    const PENTA = [69, 72, 74, 76, 79, 81, 84];
+    let prog, compP, bassP, kickOn = true, lead = false;
 
     const reroll = (bar) => {
-      if (bar % 4 === 0) { prog = rnd(PROGS); hatP = rnd(HATS); bassP = rnd(BASS); stabP = rnd(STABS); cutoff = 900 + Math.random() * 1600; }
-      kickOn = !(bar % 8 === 7 && Math.random() < .5); // иногда «брейк»
+      if (bar % 4 === 0) { prog = rnd(PROGS); compP = rnd(COMPS); bassP = rnd(BASS); lead = Math.random() < 0.6; }
+      kickOn = !(bar % 8 === 7 && Math.random() < 0.5);
     };
 
-    const env = (g, t, peak, dec) => { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + dec); };
-    const kick = (t) => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.12); env(g, t, 1, 0.42); o.connect(g).connect(master); o.start(t); o.stop(t + 0.45); };
-    const hit = (t, type, freq, peak, dec, q) => { const n = ac.createBufferSource(); n.buffer = noise; const f = ac.createBiquadFilter(); f.type = type; f.frequency.value = freq; if (q) f.Q.value = q; const g = ac.createGain(); env(g, t, peak, dec); n.connect(f).connect(g).connect(master); n.start(t); n.stop(t + dec + 0.05); };
-    const bass = (t, m) => { const o = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain(); o.type = 'sawtooth'; o.frequency.value = mtof(m); f.type = 'lowpass'; f.frequency.setValueAtTime(700, t); f.frequency.exponentialRampToValueAtTime(180, t + 0.18); f.Q.value = 7; env(g, t, 0.32, 0.22); o.connect(f).connect(g).connect(master); o.start(t); o.stop(t + 0.25); };
-    const stab = (t, notes) => { const f = ac.createBiquadFilter(), g = ac.createGain(); f.type = 'lowpass'; f.frequency.value = cutoff; f.Q.value = 2; env(g, t, 0.09, 0.32); f.connect(g).connect(master);
-      notes.forEach((m) => [-7, 7].forEach((d) => { const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = mtof(m); o.detune.value = d; o.connect(f); o.start(t); o.stop(t + 0.35); })); };
+    const env = (g, t, peak, a, dec) => { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + dec); };
+    const out = (node, wet) => { node.connect(master); if (wet) { const w = ac.createGain(); w.gain.value = wet; node.connect(w).connect(verbIn); } };
 
-    const playStep = (st, t) => {
+    const kick = (t) => { const o = ac.createOscillator(), g = ac.createGain(); o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.1); env(g, t, 0.85, 0.004, 0.38); o.connect(g); out(g, 0); o.start(t); o.stop(t + 0.4); };
+    const hit = (t, type, freq, peak, dec, q, wet) => { const n = ac.createBufferSource(); n.buffer = noise; const f = ac.createBiquadFilter(); f.type = type; f.frequency.value = freq; if (q) f.Q.value = q; const g = ac.createGain(); env(g, t, peak, 0.002, dec); n.connect(f).connect(g); out(g, wet); n.start(t); n.stop(t + dec + 0.05); };
+    const bass = (t, m, dur) => { const o = ac.createOscillator(), o2 = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain(); o.type = 'triangle'; o2.type = 'sine'; o.frequency.value = mtof(m); o2.frequency.value = mtof(m); f.type = 'lowpass'; f.frequency.value = 600; env(g, t, 0.45, 0.01, dur); o.connect(f); o2.connect(f); f.connect(g); out(g, 0); o.start(t); o2.start(t); o.stop(t + dur + 0.05); o2.stop(t + dur + 0.05); };
+    // Rhodes: FM-колокольчик + тремоло
+    const rhodes = (t, m, vel, dur) => {
+      const car = ac.createOscillator(), mod = ac.createOscillator(), mg = ac.createGain(), g = ac.createGain(), f = ac.createBiquadFilter();
+      car.frequency.value = mtof(m); mod.frequency.value = mtof(m) * 1.0; car.detune.value = (Math.random() - 0.5) * 8;
+      mg.gain.setValueAtTime(mtof(m) * 2.2, t); mg.gain.exponentialRampToValueAtTime(mtof(m) * 0.15, t + 0.5);
+      mod.connect(mg).connect(car.frequency);
+      f.type = 'lowpass'; f.frequency.value = 2600;
+      env(g, t, vel, 0.008, dur);
+      const lfo = ac.createOscillator(), lg = ac.createGain(), trem = ac.createGain(); lfo.frequency.value = 4.6; lg.gain.value = 0.25; trem.gain.value = 0.75; lfo.connect(lg).connect(trem.gain);
+      car.connect(f).connect(g).connect(trem); out(trem, 0.35);
+      [car, mod, lfo].forEach((o) => { o.start(t); o.stop(t + dur + 0.1); });
+    };
+
+    const playStep = (st, t0) => {
       const s16 = st % 16, bar = Math.floor(st / 16);
       if (s16 === 0) reroll(bar);
-      const chord = CH[prog[bar % 4]];
+      const t = t0 + (s16 % 2 ? STEP * SWING * 2 : 0);   // свинг на нечётных шестнадцатых
+      const ch = CH[prog[bar % 4]];
       if (kickOn && s16 % 4 === 0) kick(t);
-      if (s16 === 4 || s16 === 12) { hit(t, 'bandpass', 1300, 0.5, 0.16, 0.8); hit(t + 0.012, 'bandpass', 1500, 0.35, 0.12, 0.8); }
-      if (hatP.includes(s16)) hit(t, 'highpass', 7500, s16 % 4 === 2 ? 0.22 : 0.12, s16 % 4 === 2 ? 0.18 : 0.05);
-      else if (Math.random() < 0.25) hit(t, 'highpass', 9000, 0.06, 0.03);
-      if (bassP.includes(s16)) bass(t, chord[0] - 24 + (Math.random() < 0.15 ? 12 : 0));
-      if (stabP.includes(s16) && (kickOn || Math.random() < 0.7)) stab(t, chord);
+      if (s16 === 4 || s16 === 12) hit(t, 'bandpass', 2400, 0.32, 0.09, 1.2, 0.25);                 // римшот / снэп
+      if (s16 % 4 === 2) hit(t, 'highpass', 7000, 0.16, 0.22, 0, 0.15);                               // открытый хэт на офбит
+      hit(t, 'highpass', 5200, s16 % 2 ? 0.045 : 0.075, 0.04, 0, 0);                                    // шейкер
+      if (Math.random() < 0.08) hit(t, 'highpass', 9000, 0.05, 0.03, 0, 0.2);                           // мелкие «призраки»
+      if (bassP.includes(s16)) {
+        const opts = [ch.b, ch.b, ch.b + 7, ch.b + 12, ch.b + 10];
+        bass(t, s16 === 0 ? ch.b : rnd(opts), STEP * 1.8);
+      }
+      if (compP.includes(s16)) { const vel = 0.05 + Math.random() * 0.025; ch.n.forEach((m, i) => rhodes(t + i * 0.008, m, vel, s16 === 0 ? 1.6 : 0.9)); }
+      if (lead && s16 % 2 === 0 && Math.random() < 0.13) rhodes(t, rnd(PENTA), 0.06, 0.7);              // мелодические фразы
     };
 
     const schedule = () => { while (nextTime < ac.currentTime + 0.12) { playStep(step, nextTime); nextTime += STEP; step++; } };
@@ -636,29 +665,45 @@
       raf = requestAnimationFrame(meter);
     };
 
+    // iPhone: без этого Web Audio молчит в беззвучном режиме
+    const unlockIOS = () => {
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+      try { const a = new Audio('data:audio/wav;base64,UklGRqQMAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YYAMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=='); a.setAttribute('playsinline', ''); a.loop = true; a.volume = 0.01; a.play().catch(() => {}); window.__barvyKeepAlive = a; } catch (e) {}
+    };
+
     const start = async () => {
+      unlockIOS();
       if (!ac) {
         ac = new AC();
         noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
         const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-        const comp = ac.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;
+        // небольшой «зал» (ревер) из шума
+        const ir = ac.createBuffer(2, ac.sampleRate * 1.8, ac.sampleRate);
+        for (let c = 0; c < 2; c++) { const x = ir.getChannelData(c); for (let i = 0; i < x.length; i++) x[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / x.length, 3); }
+        const conv = ac.createConvolver(); conv.buffer = ir;
+        const comp = ac.createDynamicsCompressor(); comp.threshold.value = -18; comp.ratio.value = 4;
+        const makeup = ac.createGain(); makeup.gain.value = 1.7;
         master = ac.createGain(); master.gain.value = 0;
+        verbIn = ac.createGain(); verbIn.gain.value = 1;
         analyser = ac.createAnalyser(); analyser.fftSize = 256;
-        master.connect(comp).connect(analyser).connect(ac.destination);
+        const bus = ac.createGain();
+        master.connect(bus); verbIn.connect(conv).connect(bus);
+        bus.connect(comp).connect(makeup).connect(analyser).connect(ac.destination);
       }
       await ac.resume();
       master.gain.cancelScheduledValues(ac.currentTime);
       master.gain.setValueAtTime(master.gain.value, ac.currentTime);
-      master.gain.linearRampToValueAtTime(0.55, ac.currentTime + 1.5);
+      master.gain.linearRampToValueAtTime(0.9, ac.currentTime + 1.2);
       nextTime = ac.currentTime + 0.05; step = 0;
-      timer = setInterval(schedule, 25);
-      on = true; btn.setAttribute('aria-pressed', 'true'); btnText.textContent = 'Sound on';
+      clearInterval(timer); timer = setInterval(schedule, 25);
+      on = true; btn.setAttribute('aria-pressed', 'true'); btnText.textContent = 'Jazz house on';
       if (heroBarsWrap) heroBarsWrap.classList.add('live-eq');
       cancelAnimationFrame(raf); meter();
     };
     const stop = () => {
-      on = false; btn.setAttribute('aria-pressed', 'false'); btnText.textContent = 'Turn on sound';
+      on = false; btn.setAttribute('aria-pressed', 'false'); btnText.textContent = 'Play jazz house';
       clearInterval(timer);
+      if (window.__barvyKeepAlive) window.__barvyKeepAlive.pause();
       master.gain.cancelScheduledValues(ac.currentTime);
       master.gain.setValueAtTime(master.gain.value, ac.currentTime);
       master.gain.linearRampToValueAtTime(0, ac.currentTime + 0.4);
